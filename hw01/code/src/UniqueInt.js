@@ -30,7 +30,6 @@
 const fs = require("fs");
 const path = require("path");
 
-const MIN_VALUE = -1023;
 const MAX_VALUE = 1023;
 const OFFSET = 1023;                 // maps -1023 -> index 0
 const TABLE_SIZE = 2047;             // -1023..1023 inclusive
@@ -82,7 +81,6 @@ class UniqueInt {
     let state = 0;
     let negative = false;
     let value = 0;
-    let sawDigit = false;
     let outOfRange = false;
     let sawAnything = false;         // false until the first byte of the line
 
@@ -116,10 +114,10 @@ class UniqueInt {
       if (state === 0) {
         if (isSpace) continue;
         if (b === MINUS || b === PLUS) { negative = (b === MINUS); state = 1; }
-        else if (isDigit) { value = b - DIGIT_0; sawDigit = true; state = 2; }
+        else if (isDigit) { value = b - DIGIT_0; state = 2; }
         else state = 4;
       } else if (state === 1) {
-        if (isDigit) { value = b - DIGIT_0; sawDigit = true; state = 2; }
+        if (isDigit) { value = b - DIGIT_0; state = 2; }
         else state = 4;              // "-" followed by space/letter
       } else if (state === 2) {
         if (isDigit) {
