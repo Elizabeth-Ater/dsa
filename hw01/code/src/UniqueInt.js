@@ -11,11 +11,14 @@
  * HOW IT WORKS
  *   1. Read the file one line at a time.
  *   2. Check that the line holds exactly one valid integer. If not, skip it.
- *   3. Put the integer in a binary search tree that we built ourselves.
- *      - Smaller numbers go to the left, bigger numbers go to the right.
- *      - If the number is already in the tree, we ignore it (no duplicates).
- *   4. At the end, read the tree from left to right. The numbers come out
- *      already sorted, so we do not need a sorting algorithm.
+ *   3. Mark the integer as "seen" in a table of yes/no flags (a boolean
+ *      array). There is one flag for every possible value, from -1023 to 1023
+ *      (2047 flags). The flag for a value is at position (value + 1023).
+ *      Marking a number that is already marked changes nothing, so duplicates
+ *      are ignored automatically.
+ *   4. At the end, walk through the flags from -1023 up to 1023 and write
+ *      every value whose flag is set. The numbers come out already sorted, so
+ *      we do not need a sorting algorithm.
  *
  * RULES FOR A LINE (it must hold exactly ONE integer)
  *   - Spaces and tabs before or after the number are fine.
@@ -24,7 +27,7 @@
  *
  * NOTES
  *   - No built-in Array, List, Set, Map, sort, filter or indexOf is used.
- *   - The file is read in small pieces (64 KB), so the whole file is never
+ *   - The file is read in small pieces (8 KB), so the whole file is never
  *     loaded into memory. This keeps memory use low.
  *
  * HOW TO RUN (from this folder):   node UniqueInt.js
@@ -35,7 +38,8 @@ const fs = require("fs");
 const path = require("path");
 
 const MAX_VALUE = 1023;              // biggest number allowed
-const CHUNK_SIZE = 64 * 1024;        // how many bytes we read from disk at once
+const MIN_VALUE = -1023;             // smallest number allowed
+const CHUNK_SIZE = 8 * 1024;        // how many bytes we read from disk at once
 
 // Character codes (numbers that stand for characters) used when reading
 const TAB = 9, LF = 10, CR = 13, SPACE = 32, PLUS = 43, MINUS = 45;
@@ -45,68 +49,33 @@ const DIGIT_0 = 48, DIGIT_9 = 57;
 const END_OF_FILE = "EOF";           // the file has no more lines
 const SKIP_LINE = "SKIP";            // the line was not a valid integer
 
-/** One box in the tree: holds a number and points to smaller/bigger ones. */
-class TreeNode {
-  constructor(value) {
-    this.value = value;
-    this.left = null;                // the smaller numbers
-    this.right = null;               // the bigger numbers
-  }
-}
-
-/** Our own binary search tree. It stores each number only once. */
-class UniqueTree {
+/**
+ * Our own "boolean array": one byte per possible value (-1023..1023).
+ * A byte of 1 means "this number was seen", 0 means "not seen yet".
+ */
+class SeenFlags {
   constructor() {
-    this.root = null;                // the first box in the tree
+    this.flags = Buffer.alloc(MAX_VALUE - MIN_VALUE + 1);  // all start at 0
     this.count = 0;                  // how many different numbers we stored
-    this.text = "";                  // the output text, built at the end
   }
 
-  /** Adds a number. If it is already in the tree, nothing happens. */
+  /** Marks a number as seen. If it was already marked, nothing changes. */
   insert(value) {
-    // Empty tree: the number becomes the first box
-    if (this.root === null) {
-      this.root = new TreeNode(value);
+    const position = value - MIN_VALUE;   // -1023 -> 0, 0 -> 1023, 1023 -> 2046
+    if (this.flags[position] === 0) {
+      this.flags[position] = 1;
       this.count++;
-      return;
-    }
-    // Otherwise walk down the tree until we find the right empty spot
-    let current = this.root;
-    while (true) {
-      if (value === current.value) return;          // already stored: stop
-      if (value < current.value) {
-        // Smaller: go left (or put it here if the left spot is empty)
-        if (current.left === null) {
-          current.left = new TreeNode(value);
-          this.count++;
-          return;
-        }
-        current = current.left;
-      } else {
-        // Bigger: go right (or put it here if the right spot is empty)
-        if (current.right === null) {
-          current.right = new TreeNode(value);
-          this.count++;
-          return;
-        }
-        current = current.right;
-      }
     }
   }
 
-  /** Returns all numbers as text, smallest first, one per line. */
+  /** Returns all seen numbers as text, smallest first, one per line. */
   toSortedText() {
-    this.text = "";
-    this.visit(this.root);
-    return this.text;
-  }
-
-  /** Visits the tree in order: left side, then this number, then right side. */
-  visit(node) {
-    if (node === null) return;       // nothing here, go back
-    this.visit(node.left);           // 1. all the smaller numbers
-    this.text += node.value + "\n";  // 2. this number
-    this.visit(node.right);          // 3. all the bigger numbers
+    let text = "";
+    // Going from the smallest value to the biggest gives sorted order
+    for (let value = MIN_VALUE; value <= MAX_VALUE; value++) {
+      if (this.flags[value - MIN_VALUE] === 1) text += value + "\n";
+    }
+    return text;
   }
 }
 
@@ -215,7 +184,7 @@ class UniqueInt {
    * output file. Gives back how many unique integers were found.
    */
   static processFile(inputFilePath, outputFilePath) {
-    const tree = new UniqueTree();
+    const seen = new SeenFlags();
     const stream = UniqueInt.openStream(inputFilePath);
 
     try {
@@ -224,15 +193,15 @@ class UniqueInt {
         const item = UniqueInt.readNextItemFromFile(stream);
         if (item === END_OF_FILE) break;     // done reading
         if (item === SKIP_LINE) continue;    // bad line, go to the next one
-        tree.insert(item);                   // good number, store it
+        seen.insert(item);                   // good number, mark it as seen
       }
     } finally {
       fs.closeSync(stream.fd);               // always close the file
     }
 
-    // Reading the tree in order gives the numbers sorted from smallest up
-    fs.writeFileSync(outputFilePath, tree.toSortedText());
-    return tree.count;
+    // Walking the flags from -1023 up gives the numbers sorted, smallest first
+    fs.writeFileSync(outputFilePath, seen.toSortedText());
+    return seen.count;
   }
 }
 
