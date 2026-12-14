@@ -12,7 +12,8 @@
  *   cols=C
  *   (row, col, value)      <- one line per non-zero entry
  *   Blank lines and spaces are ignored. Anything else (other brackets,
- *   decimals, missing fields, ...) throws Error("Input file has wrong format").
+ *   decimals, missing fields, ...) throws InvalidArgument("Input file has wrong
+ *   format"): our version of C++'s std::invalid_argument.
  *
  * Usage
  *   node sparse_matrix.js       (interactive menu; see main() at the bottom)
@@ -33,6 +34,32 @@
 const fs = require("fs");
 
 const FORMAT_ERROR = "Input file has wrong format";
+
+/**
+ * The error thrown for bad input: a malformed file or invalid matrix sizes.
+ * JavaScript has no std::invalid_argument (the C++ error the assignment asks
+ * for), so this class plays the same role. It is an Error, so it can be caught
+ * with catch (err) and checked with err instanceof InvalidArgument.
+ */
+class InvalidArgument extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InvalidArgument";
+  }
+}
+
+/**
+ * The error thrown when two matrices have sizes that do not fit the operation
+ * (different sizes for add/subtract, or columns != rows for multiply). Unlike a
+ * malformed file it is not fatal: the menu reports it and lets the user try
+ * again.
+ */
+class DimensionMismatch extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "DimensionMismatch";
+  }
+}
 
 // JavaScript numbers are exact only up to 2^53 - 1. Any value beyond this
 // would be silently rounded, so we throw instead of returning a wrong answer.
@@ -68,8 +95,9 @@ class SparseMatrix {
    * Two ways to build a matrix:
    *   new SparseMatrix(filePath)          loads a matrix from a file.
    *   new SparseMatrix(numRows, numCols)  creates an empty (all zero) matrix.
-   * Throws Error("Input file has wrong format") for a malformed file and
-   * Error("Invalid matrix dimensions") for negative / non-integer sizes.
+   * Throws InvalidArgument("Input file has wrong format") for a malformed file
+   * and InvalidArgument("Invalid matrix dimensions") for negative / non-integer
+   * sizes.
    */
   constructor(numRows, numCols) {
     if (typeof numRows === "string") {
@@ -81,7 +109,7 @@ class SparseMatrix {
     }
     if (!Number.isInteger(numRows) || !Number.isInteger(numCols) ||
         numRows < 0 || numCols < 0) {
-      throw new Error("Invalid matrix dimensions");
+      throw new InvalidArgument("Invalid matrix dimensions");
     }
     this.rows = numRows;
     this.cols = numCols;
@@ -149,6 +177,15 @@ class SparseMatrix {
     }
   }
 
+  /** Returns how many non-zero entries the matrix stores. */
+  countNonZero() {
+    let count = 0;
+    for (let r = 0; r < this.rows; r++) {
+      for (let n = this.heads[r]; n !== null; n = n.next) count++;
+    }
+    return count;
+  }
+
   // ---------- file loading ----------
 
   /**
@@ -158,9 +195,9 @@ class SparseMatrix {
   static _parseInt(text) {
     const s = text.trim();
     let i = s[0] === "-" || s[0] === "+" ? 1 : 0;
-    if (i === s.length) throw new Error(FORMAT_ERROR);
+    if (i === s.length) throw new InvalidArgument(FORMAT_ERROR);
     for (; i < s.length; i++) {
-      if (s[i] < "0" || s[i] > "9") throw new Error(FORMAT_ERROR);
+      if (s[i] < "0" || s[i] > "9") throw new InvalidArgument(FORMAT_ERROR);
     }
     return checkSafe(Number(s)); // huge digit strings round, so reject them
   }
@@ -169,17 +206,17 @@ class SparseMatrix {
   static _parseHeader(line, key) {
     const eq = line.indexOf("=");
     if (eq < 0 || line.slice(0, eq).trim() !== key) {
-      throw new Error(FORMAT_ERROR);
+      throw new InvalidArgument(FORMAT_ERROR);
     }
     const n = SparseMatrix._parseInt(line.slice(eq + 1));
-    if (n < 0) throw new Error(FORMAT_ERROR);
+    if (n < 0) throw new InvalidArgument(FORMAT_ERROR);
     return n;
   }
 
   /**
    * Loads "rows=R", "cols=C", then one "(row, col, value)" per line.
    * Blank / whitespace-only lines are ignored. Anything malformed throws
-   * Error("Input file has wrong format").
+   * InvalidArgument("Input file has wrong format").
    * Notes: the sample files contain column == cols (one past the end), so
    * columns 0..cols are accepted; rows must be < rows. A repeated
    * (row, col) keeps the last value.
@@ -190,7 +227,7 @@ class SparseMatrix {
       const line = raw.trim(); // also removes a trailing \r
       if (line !== "") lines.push(line);
     }
-    if (lines.length < 2) throw new Error(FORMAT_ERROR);
+    if (lines.length < 2) throw new InvalidArgument(FORMAT_ERROR);
 
     this.rows = SparseMatrix._parseHeader(lines[0], "rows");
     this.cols = SparseMatrix._parseHeader(lines[1], "cols");
@@ -199,15 +236,15 @@ class SparseMatrix {
     for (let k = 2; k < lines.length; k++) {
       const line = lines[k];
       if (line.length < 2 || line[0] !== "(" || line[line.length - 1] !== ")") {
-        throw new Error(FORMAT_ERROR);
+        throw new InvalidArgument(FORMAT_ERROR);
       }
       const parts = line.slice(1, -1).split(",");
-      if (parts.length !== 3) throw new Error(FORMAT_ERROR);
+      if (parts.length !== 3) throw new InvalidArgument(FORMAT_ERROR);
       const r = SparseMatrix._parseInt(parts[0]);
       const c = SparseMatrix._parseInt(parts[1]);
       const v = SparseMatrix._parseInt(parts[2]);
       if (r < 0 || r >= this.rows || c < 0 || c > this.cols) {
-        throw new Error(FORMAT_ERROR);
+        throw new InvalidArgument(FORMAT_ERROR);
       }
       this._set(r, c, v);
     }
@@ -252,7 +289,7 @@ class SparseMatrix {
       throw new TypeError("Operand must be a SparseMatrix");
     }
     if (this.rows !== other.rows || this.cols !== other.cols) {
-      throw new Error(
+      throw new DimensionMismatch(
         "Matrix dimensions must match for addition/subtraction (" +
         this.rows + "x" + this.cols + " vs " + other.rows + "x" + other.cols + ")");
     }
@@ -308,7 +345,7 @@ class SparseMatrix {
       throw new TypeError("Operand must be a SparseMatrix");
     }
     if (this.cols !== other.rows) {
-      throw new Error(
+      throw new DimensionMismatch(
         "Cannot multiply: columns of the first matrix (" + this.cols +
         ") must equal rows of the second (" + other.rows + ")");
     }
@@ -374,36 +411,130 @@ function mergeSort(arr) {
 
 const readline = require("readline"); // only used to read what the user types
 
-/**
- * Interactive menu. Asks for the operation (1 add, 2 subtract, 3 multiply),
- * the two input files and an output file, then loads both matrices, runs the
- * operation and saves the result. Pressing Enter at the output prompt uses
- * the default sparse_matrix/outputs/<op>_result.txt. Any error is reported by
- * the caller below, which prints it and exits with code 1.
- */
-async function main() {
-  const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
-  const ask = async (prompt) => {
-    process.stdout.write(prompt);
-    const next = await lines.next();
-    if (next.done) throw new Error("No more input");
-    return next.value.trim();
-  };
+const nodePath = require("path");    // only used to build tidy file paths
 
-  console.log("Sparse matrix operations:");
-  console.log("  1) Addition");
-  console.log("  2) Subtraction");
-  console.log("  3) Multiplication");
-  const choice = await ask("Select operation (1-3): ");
-  if (choice !== "1" && choice !== "2" && choice !== "3") {
-    throw new Error("Invalid choice: please enter 1, 2 or 3");
+// Folder that holds the sample matrix files (sparse_matrix/sample_inputs).
+const SAMPLE_DIR = __dirname + "/../../sample_inputs";
+
+// Folder for the results (sparse_matrix/results). Each operation gets its own
+// sub-folder: results/add, results/subtract and results/multiply.
+const RESULTS_DIR = nodePath.resolve(__dirname, "..", "..", "results");
+
+/**
+ * Returns the next free result file for an operation: results/add/add1.txt,
+ * then add2.txt, add3.txt, ... so the same operation can be run many times
+ * without overwriting an earlier result.
+ */
+function nextResultPath(operation) {
+  const folder = RESULTS_DIR + nodePath.sep + operation;
+  let n = 1;
+  while (fs.existsSync(folder + nodePath.sep + operation + n + ".txt")) n++;
+  return folder + nodePath.sep + operation + n + ".txt";
+}
+
+/** Returns the names of the .txt files in the sample folder (empty if none). */
+function listSampleFiles() {
+  try {
+    const names = [];
+    for (const name of fs.readdirSync(SAMPLE_DIR)) {
+      if (name.length > 4 && name.slice(-4) === ".txt") names.push(name);
+    }
+    return names;
+  } catch (err) {
+    return []; // folder missing: the user can still type a full path
   }
-  const pathA = await ask("Path to first matrix file: ");
-  const pathB = await ask("Path to second matrix file: ");
-  const names = { 1: "add", 2: "sub", 3: "mul" };
-  const defaultOut = __dirname + "/../../outputs/" + names[choice] + "_result.txt";
-  const typed = await ask("Output file path [" + defaultOut + "]: ");
-  const outPath = typed === "" ? defaultOut : typed;
+}
+
+/** True if text is one or more digits only (like "3" or "12"). */
+function isNumber(text) {
+  if (text.length === 0) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] < "0" || text[i] > "9") return false;
+  }
+  return true;
+}
+
+/**
+ * Turns what the user typed into a file path. A number picks that file from
+ * the numbered list (1 = first file); anything else is used as a path.
+ */
+function resolveFile(answer, names) {
+  if (!isNumber(answer)) return answer;
+  const n = Number(answer);
+  if (n < 1 || n > names.length) {
+    throw new Error("Invalid file number: choose 1-" + names.length + " or type a path");
+  }
+  return SAMPLE_DIR + "/" + names[n - 1];
+}
+
+/**
+ * Asks which file to use for one matrix and keeps asking until the answer is a
+ * file that exists. A wrong number or a missing file prints a message and lets
+ * the user choose again. (A file that exists but has the wrong format is not
+ * handled here: loading it later throws "Input file has wrong format".)
+ * ask is the prompt function from main().
+ */
+async function chooseFile(ask, label, names) {
+  while (true) {
+    const answer = await ask(label + ": enter a number or a file path: ");
+    try {
+      const path = resolveFile(answer, names);
+      if (!fs.existsSync(path) || !fs.statSync(path).isFile()) {
+        throw new Error("File not found: " + path);
+      }
+      return path;
+    } catch (err) {
+      console.log(err.message + ". Please choose again.");
+    }
+  }
+}
+
+/**
+ * Prints a short summary of a result matrix: its size, how many non-zero
+ * entries it has, and its first few entries (row by row, left to right).
+ */
+function printSummary(matrix) {
+  const SHOW = 5; // how many entries to show
+  const total = matrix.countNonZero();
+  console.log("Summary:");
+  console.log("  size             : " + matrix.rows + " x " + matrix.cols);
+  console.log("  non-zero entries : " + total);
+  if (total === 0) {
+    console.log("  (every cell of the result is 0)");
+    return;
+  }
+  console.log("  first " + (total < SHOW ? total : SHOW) + " entries (row, column, value):");
+  let shown = 0;
+  for (let r = 0; r < matrix.rows && shown < SHOW; r++) {
+    for (let n = matrix.heads[r]; n !== null && shown < SHOW; n = n.next) {
+      console.log("    (" + r + ", " + n.col + ", " + n.value + ")");
+      shown++;
+    }
+  }
+}
+
+/**
+ * Performs one operation (1 add, 2 subtract, 3 multiply): lists the sample
+ * files so each input file can be chosen by number or by typing a path (a wrong
+ * choice lets the user choose again), loads both matrices, runs the operation
+ * and saves the result automatically. No output path is asked for: the result
+ * goes to the next free sparse_matrix/results/<op>/<op>N.txt (add1.txt,
+ * add2.txt, ...), so earlier results are never overwritten. The results
+ * folder and the operation's folder are created if they do not exist yet.
+ * A short summary of the result is printed afterwards.
+ */
+async function runOperation(ask, choice) {
+  const files = listSampleFiles();
+  if (files.length > 0) {
+    console.log("Sample files:");
+    for (let i = 0; i < files.length; i++) {
+      console.log("  " + (i + 1) + ") " + files[i]);
+    }
+  }
+  const pathA = await chooseFile(ask, "First matrix", files);
+  const pathB = await chooseFile(ask, "Second matrix", files);
+  const operations = { 1: "add", 2: "subtract", 3: "multiply" };
+  const outPath = nextResultPath(operations[choice]);
 
   const a = new SparseMatrix(pathA);
   const b = new SparseMatrix(pathB);
@@ -413,7 +544,61 @@ async function main() {
   const slash = Math.max(outPath.lastIndexOf("/"), outPath.lastIndexOf("\\"));
   if (slash > 0) fs.mkdirSync(outPath.slice(0, slash), { recursive: true });
   result.save(outPath);
-  console.log("Result (" + result.rows + "x" + result.cols + ") written to " + outPath);
+  console.log("Result saved to " + outPath);
+  printSummary(result);
+}
+
+/**
+ * Interactive menu. Shows the operations (1 add, 2 subtract, 3 multiply,
+ * 4 quit), runs the chosen one, then shows the menu again so the user can
+ * perform more operations. The program ends when the user chooses 4 (or types
+ * q), or when there is no more input. A wrong menu choice asks again, and so
+ * does a size mismatch (the matrices do not fit the operation): the error is
+ * printed and the menu comes back. Any other error, such as a malformed input
+ * file, is reported by the caller below, which prints it and exits with code 1.
+ */
+async function main() {
+  const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const ask = async (prompt) => {
+    process.stdout.write(prompt);
+    const next = await lines.next();
+    if (next.done) {
+      const err = new Error("No more input");
+      err.endOfInput = true;
+      throw err;
+    }
+    return next.value.trim();
+  };
+
+  while (true) {
+    console.log("\nSparse matrix operations:");
+    console.log("  1) Addition");
+    console.log("  2) Subtraction");
+    console.log("  3) Multiplication");
+    console.log("  4) Quit");
+    let choice;
+    try {
+      choice = await ask("Select operation (1-4): ");
+    } catch (err) {
+      if (err.endOfInput) { console.log("\nGoodbye."); return; } // input ended
+      throw err;
+    }
+    if (choice === "4" || choice === "q" || choice === "Q") {
+      console.log("Goodbye.");
+      return;
+    }
+    if (choice !== "1" && choice !== "2" && choice !== "3") {
+      console.log("Invalid choice: please enter 1, 2, 3 or 4.");
+      continue;
+    }
+    try {
+      await runOperation(ask, choice);
+    } catch (err) {
+      if (!(err instanceof DimensionMismatch)) throw err; // other errors stop
+      console.log("Error: " + err.message);
+      console.log("Nothing was saved. Please choose again.");
+    }
+  }
 }
 
 // Run the menu only when this file is started directly (node sparse_matrix.js),
@@ -425,4 +610,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SparseMatrix, Node };
+module.exports = { SparseMatrix, Node, InvalidArgument, DimensionMismatch };
