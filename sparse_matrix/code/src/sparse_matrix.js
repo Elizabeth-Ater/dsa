@@ -15,11 +15,13 @@
  *   decimals, missing fields, ...) throws Error("Input file has wrong format").
  *
  * Usage
- *   node SparseMatrix.js        (interactive menu; see main() at the bottom)
+ *   node sparse_matrix.js       (interactive menu; see main() at the bottom)
  *
  * Libraries
- *   No data-structure, parsing, regex or sorting helpers are used; the linked
- *   lists, the integer parser and the merge sort are all written here.
+ *   No ready-made list, regex, parsing or sorting library is used. The linked
+ *   lists, the integer parser and the merge sort are all written here. Plain
+ *   JavaScript arrays and string methods (split, trim, slice) are used only
+ *   for simple bookkeeping, such as the array of row heads and splitting a line.
  *   Only two Node.js modules are used, purely for input/output:
  *   "fs" (read/write files) and "readline" (read what the user types).
  *
@@ -414,7 +416,7 @@ async function main() {
   console.log("Result (" + result.rows + "x" + result.cols + ") written to " + outPath);
 }
 
-// Run the menu only when this file is started directly (node SparseMatrix.js),
+// Run the menu only when this file is started directly (node sparse_matrix.js),
 // not when it is imported by another file.
 if (require.main === module) {
   main().then(() => process.exit(0), (err) => {
