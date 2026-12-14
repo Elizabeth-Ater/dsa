@@ -118,6 +118,13 @@ not listed are 0. After each operation the program also prints a short summary o
 screen: the size of the result, how many non-zero entries it has, and its first 5
 entries.
 
+**Multiplication results are large.** Multiplying two sample matrices gives a
+result with millions of non-zero entries, so a single `multiply` file is about
+130 to 200 MB. GitHub rejects files over 100 MB, so the `multiply` results are
+not uploaded to this repository. The `add` and `subtract` results (about 10 MB
+each) are included. To get a multiplication result, run the program and choose
+3; it is saved in `sparse_matrix/results/multiply/` on your own computer.
+
 For example, to add `easy_sample_02_1.txt` and `easy_sample_02_2.txt`, choose 1,
 then type `3` and `4`. The result is saved in `sparse_matrix/results/add/` as the
 next free file (`add1.txt` the first time).
